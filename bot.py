@@ -58,8 +58,7 @@ def guard(fn):
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if ctx.args and ctx.args[0].startswith("ref_") and ctx.args[0][4:].isdigit():
         storage.set_referrer(update.effective_user.id, int(ctx.args[0][4:]))
-    extra = "\n\n⚙️ Admin paneli: /admin" if is_admin(update.effective_user.id) else ""
-    await update.message.reply_text(HELP + extra, reply_markup=menu())
+    await update.message.reply_text(HELP, reply_markup=menu())
 
 
 def switch_quarter(db: dict, new_key: str) -> None:
