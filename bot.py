@@ -21,6 +21,8 @@ from validate import process
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("bot")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx so'rov manzilini (bot tokeni bilan) logga yozmasin
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 HELP = (
     "Assalomu alaykum! Men elektron jurnal rasmidan Excel hisobot tayyorlayman.\n\n"
