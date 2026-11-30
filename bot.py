@@ -601,7 +601,7 @@ def _status() -> str:
 @guard
 async def admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
-        await update.message.reply_text("Bu buyruq faqat admin uchun.")
+        await unknown(update, ctx)  # oddiy foydalanuvchi uchun /admin mavjud emasdek ko'rinadi
         return
     ctx.user_data.pop("await_set", None)
     await update.message.reply_text("⚙️ Admin paneli. Nimani o'zgartiramiz?\n\n" + _status(), reply_markup=admin_kb())
