@@ -1,0 +1,13 @@
+python-telegram-bot>=21.0
+openpyxl>=3.1.2
+pillow>=10.0.0
+python-dotenv>=1.0.0
+openai>=1.55
+pydantic>=2
+
+# Faqat PROVIDER=ocr uchun (katta, ~2 GB):
+# numpy
+# opencv-python-headless>=4.8
+# easyocr>=1.7.1
+# Faqat PROVIDER=claude uchun:
+# anthropic>=0.40.0
