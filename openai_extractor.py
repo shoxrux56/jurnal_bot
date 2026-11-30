@@ -15,12 +15,22 @@ log = logging.getLogger(__name__)
 
 # Provayderlar tartibida guruhlar; har guruhda har bir kalit alohida backend: (nom, client, modellar)
 GROUPS: list[list[tuple]] = []
-for _p, _keys, _url, _models in (
-    ("groq", C.GROQ_API_KEYS, "https://api.groq.com/openai/v1", C.GROQ_MODELS),
-    ("openrouter", C.OPENROUTER_API_KEYS, "https://openrouter.ai/api/v1", C.OPENROUTER_MODELS),
-):
-    if _p in C.PROVIDERS:
-        GROUPS.append([(f"{_p}#{i}", AsyncOpenAI(api_key=k, base_url=_url), _models) for i, k in enumerate(_keys, 1)])
+
+
+def rebuild() -> None:
+    """Kalitlar ro'yxati (config + admin paneldan qo'shilganlar) o'zgarganda zanjirni qayta quradi."""
+    global GROUPS
+    groups = []
+    for _p, _keys, _url, _models in (
+        ("groq", C.GROQ_API_KEYS, "https://api.groq.com/openai/v1", C.GROQ_MODELS),
+        ("openrouter", C.OPENROUTER_API_KEYS, "https://openrouter.ai/api/v1", C.OPENROUTER_MODELS),
+    ):
+        if _keys:
+            groups.append([(f"{_p}#{i}", AsyncOpenAI(api_key=k, base_url=_url), _models) for i, k in enumerate(_keys, 1)])
+    GROUPS = groups
+
+
+rebuild()
 _turn = itertools.count()
 
 
@@ -82,6 +92,8 @@ async def _ask(client, model: str, url: str, name: str = "") -> dict:
 
 
 async def _one(raw: bytes) -> dict:
+    if not chain():
+        raise RuntimeError("AI kalit sozlanmagan. Admin: /admin → Kalitlar")
     url = "data:image/jpeg;base64," + base64.b64encode(await asyncio.to_thread(prepare, raw)).decode()
     last = None
     for attempt in range(2):  # butun zanjirni 2 marta aylanib chiqish

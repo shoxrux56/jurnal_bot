@@ -22,12 +22,11 @@ OPENROUTER_MODELS = _list("OPENROUTER_MODELS", "openrouter/free")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
 
-# Kaliti yo'q provayderlar ro'yxatdan chiqariladi
+# Kaliti yo'q provayderlar ro'yxatdan chiqariladi. Kalitlar botdagi /admin paneldan ham qo'shiladi (settings.py)
 _keys = {"groq": GROQ_API_KEYS, "openrouter": OPENROUTER_API_KEYS, "claude": ANTHROPIC_API_KEY, "ocr": "ok"}
 PROVIDERS = [p for p in PROVIDERS if _keys.get(p)]
-if not PROVIDERS:
-    raise SystemExit("Hech bir provayder sozlanmagan: .env ga GROQ_API_KEYS yoki OPENROUTER_API_KEYS yozing")
-PROVIDER = PROVIDERS[0]
+PROVIDER = PROVIDERS[0] if PROVIDERS else "groq"
+ENV_GROQ_KEYS, ENV_OPENROUTER_KEYS = list(GROQ_API_KEYS), list(OPENROUTER_API_KEYS)
 
 OCR_LANGS = [x for x in os.getenv("OCR_LANGS", "ru,en").replace(" ", "").split(",") if x]
 _gpu = os.getenv("OCR_GPU", "").lower()

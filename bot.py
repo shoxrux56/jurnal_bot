@@ -13,6 +13,7 @@ import bsbfile
 import chorak as ch
 import config as C
 import excel_out
+import settings
 import storage
 from provider import extract_all
 from names import class_sort_key, free_class, is_class_only, norm_class
@@ -55,7 +56,8 @@ def guard(fn):
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if ctx.args and ctx.args[0].startswith("ref_") and ctx.args[0][4:].isdigit():
         storage.set_referrer(update.effective_user.id, int(ctx.args[0][4:]))
-    await update.message.reply_text(HELP, reply_markup=menu())
+    extra = "\n\n⚙️ Admin paneli: /admin" if is_admin(update.effective_user.id) else ""
+    await update.message.reply_text(HELP + extra, reply_markup=menu())
 
 
 def switch_quarter(db: dict, new_key: str) -> None:
@@ -326,6 +328,10 @@ async def on_chorak(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 @guard
 async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text = update.message.text or ""
+    what = ctx.user_data.get("await_set")
+    if what and is_admin(update.effective_user.id):
+        await admin_input(update, ctx, what)
+        return
     low = text.lower()
     if any(k in low for k in ("token=", "api_key", "gsk_", "sk-or-", "admin_ids=", "pay_card=")):
         try:
@@ -568,6 +574,145 @@ async def taklif(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "Do'stingiz shu havola orqali kirib, botdan birinchi marta foydalansa, sizga 1 ta BEPUL foydalanish.")
 
 
+# ---------------- ADMIN PANEL (/admin): karta, narx, limit, AI kalitlari — hammasi botdan ----------------
+def admin_kb() -> InlineKeyboardMarkup:
+    B = InlineKeyboardButton
+    return InlineKeyboardMarkup([
+        [B("💳 Karta", callback_data="adm|card"), B("💰 Narxlar", callback_data="adm|price")],
+        [B("🔑 Groq kalitlari", callback_data="adm|groq"), B("🔑 OpenRouter", callback_data="adm|or")],
+        [B("⚙️ Limitlar", callback_data="adm|limit"), B("📞 Aloqa", callback_data="adm|contact")],
+        [B("📊 Holat", callback_data="adm|info")],
+    ])
+
+
+def _status() -> str:
+    n_users = len(storage._acc())
+    return (f"📊 Holat\n"
+            f"Foydalanuvchilar: {n_users}\n"
+            f"Karta: {C.PAY_CARD or '— yo`q —'}\n"
+            f"Narx: 1 marta {_sum(C.PRICE_PER_USE)} so'm; {C.PACK_N} marta {_sum(C.PRICE_PACK)} so'm\n"
+            f"Limit: {C.MAX_CLASSES} sinf/foydalanish; bepul: {C.FREE_USES} marta\n"
+            f"Aloqa: {C.CONTACT}\n"
+            f"Groq kalitlari: {len(C.GROQ_API_KEYS)}; OpenRouter kalitlari: {len(C.OPENROUTER_API_KEYS)}")
+
+
+@guard
+async def admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        await update.message.reply_text("Bu buyruq faqat admin uchun.")
+        return
+    ctx.user_data.pop("await_set", None)
+    await update.message.reply_text("⚙️ Admin paneli. Nimani o'zgartiramiz?\n\n" + _status(), reply_markup=admin_kb())
+
+
+@guard
+async def bekor(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    ctx.user_data.pop("await_set", None)
+    await update.message.reply_text("Bekor qilindi.")
+
+
+def _keys_kb(kind: str) -> InlineKeyboardMarkup:
+    B = InlineKeyboardButton
+    rows = [[B("➕ Kalit qo'shish", callback_data=f"adm|add{kind}")]]
+    for i, k in enumerate(settings.keys(kind)):
+        rows.append([B(f"🗑 {settings.mask(k)}", callback_data=f"adm|del{kind}|{i}")])
+    rows.append([B("« Orqaga", callback_data="adm|back")])
+    return InlineKeyboardMarkup(rows)
+
+
+def _keys_text(kind: str) -> str:
+    name = "Groq" if kind == "groq" else "OpenRouter"
+    env = C.ENV_GROQ_KEYS if kind == "groq" else C.ENV_OPENROUTER_KEYS
+    mine = settings.keys(kind)
+    lines = [f"🔑 {name} kalitlari (jami {len(env) + len(mine)} ta)"]
+    lines += [f"• {settings.mask(k)} (.env)" for k in env]
+    lines += [f"• {settings.mask(k)}" for k in mine]
+    lines.append("\nKalitlar navbat bilan ishlatiladi: biri limitga tushsa, keyingisiga o'tadi. 🗑 bosib o'chirasiz.")
+    return "\n".join(lines)
+
+
+async def on_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    if not is_admin(update.effective_user.id):
+        await q.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await q.answer()
+    parts = q.data.split("|")
+    act, m = parts[1], q.message
+    ask = {
+        "card": ("card", "💳 Karta raqami va egasini bitta xabarda yuboring.\nMasalan: 8600 1234 5678 9012 Ism Familiya"),
+        "price": ("price", f"💰 Hozir: 1 marta {_sum(C.PRICE_PER_USE)}, {C.PACK_N} marta {_sum(C.PRICE_PACK)}.\n"
+                           "Yangisini 3 ta son bilan yuboring: 1 marta narxi, paket soni, paket narxi.\nMasalan: 12000 3 25000"),
+        "limit": ("limit", f"⚙️ Hozir: {C.MAX_CLASSES} sinf/foydalanish, bepul {C.FREE_USES} marta.\n"
+                            "Yangisini 2 ta son bilan yuboring: maksimal sinf soni, bepul foydalanish soni.\nMasalan: 15 1"),
+        "contact": ("contact", f"📞 Hozir: {C.CONTACT}\nYangi aloqa (masalan @username) yuboring."),
+        "addgroq": ("groq", "🔑 Groq kalitini yuboring (gsk_ bilan boshlanadi). Bir nechta bo'lsa, har birini yangi qatordan yozing.\n"
+                            "Xabaringizni men o'chirib yuboraman."),
+        "addor": ("or", "🔑 OpenRouter kalitini yuboring (sk-or- bilan boshlanadi). Bir nechta bo'lsa, har birini yangi qatordan yozing.\n"
+                        "Xabaringizni men o'chirib yuboraman."),
+    }
+    if act in ask:
+        ctx.user_data["await_set"] = ask[act][0]
+        await m.reply_text(ask[act][1] + "\n\nBekor qilish: /bekor")
+    elif act in ("groq", "or"):
+        await m.reply_text(_keys_text(act), reply_markup=_keys_kb(act))
+    elif act in ("delgroq", "delor"):
+        kind, lst = act[3:], settings.keys(act[3:])
+        i = int(parts[2])
+        if i < len(lst):
+            lst.pop(i)
+            settings.put(f"{kind}_keys", lst)
+        await m.reply_text("🗑 O'chirildi.\n\n" + _keys_text(kind), reply_markup=_keys_kb(kind))
+    elif act == "info":
+        await m.reply_text(_status(), reply_markup=admin_kb())
+    else:
+        await m.reply_text("⚙️ Admin paneli:", reply_markup=admin_kb())
+
+
+async def admin_input(update: Update, ctx: ContextTypes.DEFAULT_TYPE, what: str) -> None:
+    """Admin tugma bosgandan keyin yuborgan matnini qabul qiladi."""
+    msg, text = update.message, (update.message.text or "").strip()
+    if what in ("groq", "or"):
+        try:
+            await msg.delete()  # kalit chatda qolmasin
+        except Exception:  # noqa: BLE001
+            pass
+        pref = "gsk_" if what == "groq" else "sk-or-"
+        new = [k for k in re.split(r"[\s,;]+", text) if k]
+        bad = [k for k in new if not k.startswith(pref) or len(k) < 20]
+        if not new or bad:
+            await update.effective_chat.send_message(f"❌ Kalit noto'g'ri ({pref} bilan boshlanishi kerak). Qayta yuboring yoki /bekor.")
+            return
+        have = settings.keys(what) + (C.ENV_GROQ_KEYS if what == "groq" else C.ENV_OPENROUTER_KEYS)
+        add = [k for k in dict.fromkeys(new) if k not in have]
+        settings.put(f"{what}_keys", settings.keys(what) + add)
+        ctx.user_data.pop("await_set", None)
+        await update.effective_chat.send_message(f"✅ {len(add)} ta kalit qo'shildi.\n\n" + _keys_text(what), reply_markup=_keys_kb(what))
+        return
+    nums = [int(x) for x in re.findall(r"\d+", text.replace(" ", " "))]
+    if what == "card":
+        if sum(ch.isdigit() for ch in text) < 12:
+            await msg.reply_text("❌ Karta raqami topilmadi (kamida 12 ta raqam). Qayta yuboring yoki /bekor.")
+            return
+        settings.put("pay_card", text[:80])
+    elif what == "price":
+        spaced = re.findall(r"\d+", re.sub(r"(?<=\d)[ ,](?=\d{3}\b)", "", text))
+        nums = [int(x) for x in spaced]
+        if len(nums) != 3 or nums[0] <= 0 or nums[1] < 1 or nums[2] <= 0:
+            await msg.reply_text("❌ 3 ta son kerak: 1 marta narxi, paket soni, paket narxi. Masalan: 12000 3 25000")
+            return
+        settings.put("price_use", nums[0]); settings.put("pack_n", nums[1]); settings.put("price_pack", nums[2])
+    elif what == "limit":
+        if len(nums) != 2 or not 1 <= nums[0] <= 50 or not 0 <= nums[1] <= 20:
+            await msg.reply_text("❌ 2 ta son kerak: sinf soni (1–50), bepul foydalanish (0–20). Masalan: 15 1")
+            return
+        settings.put("max_classes", nums[0]); settings.put("free_uses", nums[1])
+    elif what == "contact":
+        settings.put("contact", text[:60])
+    ctx.user_data.pop("await_set", None)
+    await msg.reply_text("✅ Saqlandi.\n\n" + _status(), reply_markup=admin_kb())
+
+
 async def unknown(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("Bunday buyruq yo'q. Boshlash uchun /start ni bosing.")
 
@@ -578,6 +723,9 @@ def main():
            .connect_timeout(30).read_timeout(60).write_timeout(60).pool_timeout(30).build())
     app.add_handler(CommandHandler(["start", "help"], start))
     app.add_handler(CommandHandler("tayyor", tayyor))
+    app.add_handler(CommandHandler("admin", admin))
+    app.add_handler(CommandHandler("bekor", bekor))
+    app.add_handler(CallbackQueryHandler(on_admin, pattern=r"^adm\|"))
     app.add_handler(CallbackQueryHandler(on_verdict, pattern=r"^a[pr]\|"))
     app.add_handler(CallbackQueryHandler(on_pay, pattern="^pay(1|N)$"))
     for name, fn in (("limit", limit), ("tolov", tolov), ("ruxsat", ruxsat), ("sovga", sovga), ("taklif", taklif)):
@@ -594,6 +742,7 @@ def main():
     app.add_handler(MessageHandler(filters.Document.FileExtension("xlsx"), on_bsb))
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, on_image))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
+    settings.apply()
     log.info("Bot ishga tushdi")
     app.add_handler(MessageHandler(filters.COMMAND, unknown))
     async def on_error(update, context):
